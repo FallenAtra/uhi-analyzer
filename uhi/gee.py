@@ -7,6 +7,7 @@ import os
 import ee
 import geopandas as gpd
 import pandas as pd
+from google.oauth2 import service_account
 from shapely.geometry import mapping
 
 BANDS = ["LST", "NDVI", "NDBI"]
@@ -17,18 +18,32 @@ class EarthEngineNotReady(Exception):
     """Earth Engine could not be initialised (not authenticated / wrong project)."""
 
 
-def init(project: str | None = None, service_account: dict | None = None) -> None:
+def normalize_service_account(info: dict | str) -> dict:
+    """Accept the key as dict or JSON string and repair a private_key whose newlines are escaped."""
+    if isinstance(info, str):
+        try:
+            info = json.loads(info)
+        except ValueError as exc:
+            raise EarthEngineNotReady("The service-account secret is not valid JSON/TOML.") from exc
+    info = dict(info)
+    missing = [k for k in ("client_email", "private_key") if not info.get(k)]
+    if missing:
+        raise EarthEngineNotReady(f"The service-account secret is missing: {', '.join(missing)}.")
+    info["private_key"] = info["private_key"].replace("\\n", "\n")
+    return info
+
+
+def init(project: str | None = None, service_account_info: dict | str | None = None) -> None:
     """Initialise Earth Engine.
 
-    With `service_account` (the parsed JSON key) it authenticates non-interactively (for servers);
-    otherwise it uses the credentials saved by `earthengine authenticate`.
+    With `service_account_info` (the parsed JSON key) it authenticates non-interactively
+    (for servers); otherwise it uses the credentials saved by `earthengine authenticate`.
     """
-    project = project or (service_account or {}).get("project_id") or os.getenv("EE_PROJECT")
+    info = normalize_service_account(service_account_info) if service_account_info else None
+    project = project or (info or {}).get("project_id") or os.getenv("EE_PROJECT")
     try:
-        if service_account:
-            creds = ee.ServiceAccountCredentials(
-                service_account["client_email"], key_data=json.dumps(service_account)
-            )
+        if info:
+            creds = service_account.Credentials.from_service_account_info(info, scopes=ee.oauth.SCOPES)
             ee.Initialize(creds, project=project)
         elif project:
             ee.Initialize(project=project)
@@ -37,8 +52,8 @@ def init(project: str | None = None, service_account: dict | None = None) -> Non
     except Exception as exc:  # noqa: BLE001 - surfaced to the UI
         raise EarthEngineNotReady(
             "Earth Engine is not ready. Locally run `earthengine authenticate` and set your "
-            "Cloud project id (EE_PROJECT); on a server provide a service account in the "
-            f"app secrets. Details: {exc}"
+            "Cloud project id (EE_PROJECT); on a server provide a valid service account in the "
+            f"app secrets. Details: {type(exc).__name__}: {exc}"
         ) from exc
 
 

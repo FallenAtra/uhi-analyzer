@@ -128,18 +128,45 @@ def test_make_map_renders():
         assert "leaflet" in html.lower()
 
 
-def test_init_uses_service_account(monkeypatch):
-    calls = {}
-    monkeypatch.setattr(gee.ee, "ServiceAccountCredentials",
-                        lambda email, key_data=None: calls.setdefault("creds", (email, key_data)) and "CREDS")
-    monkeypatch.setattr(gee.ee, "Initialize", lambda *a, **k: calls.update(init=(a, k)))
-    gee.init(None, service_account={"client_email": "a@b.iam", "project_id": "proj", "private_key": "x"})
-    assert calls["creds"][0] == "a@b.iam"
-    assert calls["init"] == (("CREDS",), {"project": "proj"})
+def _fake_key():
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    return {
+        "type": "service_account", "project_id": "proj", "private_key_id": "k1",
+        "private_key": pem, "client_email": "a@proj.iam.gserviceaccount.com",
+        "client_id": "1", "token_uri": "https://oauth2.googleapis.com/token",
+    }
+
+
+@pytest.mark.parametrize("form", ["dict", "escaped_newlines", "json_string"])
+def test_init_uses_service_account(monkeypatch, form):
+    import json
+
+    info = _fake_key()
+    if form == "escaped_newlines":
+        info["private_key"] = info["private_key"].replace("\n", "\\n")
+    arg = json.dumps(info) if form == "json_string" else info
+    seen = {}
+    monkeypatch.setattr(gee.ee, "Initialize", lambda creds, project=None: seen.update(creds=creds, project=project))
+    gee.init(None, service_account_info=arg)
+    assert seen["project"] == "proj"
+    assert seen["creds"].service_account_email == "a@proj.iam.gserviceaccount.com"
+
+
+def test_service_account_missing_fields():
+    with pytest.raises(gee.EarthEngineNotReady, match="missing"):
+        gee.init("p", service_account_info={"project_id": "x"})
 
 
 def test_init_failure_is_wrapped(monkeypatch):
     def boom(*a, **k): raise RuntimeError("no creds")
     monkeypatch.setattr(gee.ee, "Initialize", boom)
-    with pytest.raises(gee.EarthEngineNotReady):
+    with pytest.raises(gee.EarthEngineNotReady, match="RuntimeError"):
         gee.init("p")

@@ -25,7 +25,7 @@ def test_app_end_to_end(monkeypatch):
     st.cache_data.clear()
     place = geo.Place("Fake City", box(53.0, 36.55, 53.05, 36.60))
     monkeypatch.setattr(geo, "search_places", lambda q, **k: [place])
-    monkeypatch.setattr(gee, "init", lambda project=None, service_account=None: None)
+    monkeypatch.setattr(gee, "init", lambda project=None, service_account_info=None: None)
     monkeypatch.setattr(gee, "zonal_means", fake_zonal)
 
     at = AppTest.from_file("../app.py", default_timeout=60).run()

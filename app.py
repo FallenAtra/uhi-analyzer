@@ -19,11 +19,12 @@ st.caption(
 )
 
 
-def _service_account() -> dict | None:
+def _service_account() -> dict | str | None:
     """Service-account key from Streamlit secrets (only present when deployed)."""
     try:
         if "gee_service_account" in st.secrets:
-            return dict(st.secrets["gee_service_account"])
+            value = st.secrets["gee_service_account"]
+            return value if isinstance(value, str) else dict(value)
     except Exception:  # noqa: BLE001 - no secrets file locally
         pass
     return None
@@ -36,7 +37,7 @@ def cached_search(query: str):
 
 @st.cache_data(show_spinner=False)
 def cached_zonal(_grid: gpd.GeoDataFrame, key: str, start: str, end: str, project: str):
-    gee.init(project or None, service_account=_service_account())
+    gee.init(project or None, service_account_info=_service_account())
     return gee.zonal_means(_grid, start, end)
 
 
