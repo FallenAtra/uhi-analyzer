@@ -1,6 +1,7 @@
 """Earth Engine side: build the LST / NDVI / NDBI composite and average it over each grid cell."""
 from __future__ import annotations
 
+import json
 import os
 
 import ee
@@ -16,14 +17,28 @@ class EarthEngineNotReady(Exception):
     """Earth Engine could not be initialised (not authenticated / wrong project)."""
 
 
-def init(project: str | None = None) -> None:
-    project = project or os.getenv("EE_PROJECT")
+def init(project: str | None = None, service_account: dict | None = None) -> None:
+    """Initialise Earth Engine.
+
+    With `service_account` (the parsed JSON key) it authenticates non-interactively (for servers);
+    otherwise it uses the credentials saved by `earthengine authenticate`.
+    """
+    project = project or (service_account or {}).get("project_id") or os.getenv("EE_PROJECT")
     try:
-        ee.Initialize(project=project) if project else ee.Initialize()
+        if service_account:
+            creds = ee.ServiceAccountCredentials(
+                service_account["client_email"], key_data=json.dumps(service_account)
+            )
+            ee.Initialize(creds, project=project)
+        elif project:
+            ee.Initialize(project=project)
+        else:
+            ee.Initialize()
     except Exception as exc:  # noqa: BLE001 - surfaced to the UI
         raise EarthEngineNotReady(
-            "Earth Engine is not ready. Run `earthengine authenticate` once and set your "
-            f"Cloud project id (EE_PROJECT). Details: {exc}"
+            "Earth Engine is not ready. Locally run `earthengine authenticate` and set your "
+            "Cloud project id (EE_PROJECT); on a server provide a service account in the "
+            f"app secrets. Details: {exc}"
         ) from exc
 
 

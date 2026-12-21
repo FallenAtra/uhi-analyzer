@@ -126,3 +126,20 @@ def test_make_map_renders():
     for col in ("LST", "NDVI", "NDBI", "hotspot"):
         html = viz.make_map(gdf, col).get_root().render()
         assert "leaflet" in html.lower()
+
+
+def test_init_uses_service_account(monkeypatch):
+    calls = {}
+    monkeypatch.setattr(gee.ee, "ServiceAccountCredentials",
+                        lambda email, key_data=None: calls.setdefault("creds", (email, key_data)) and "CREDS")
+    monkeypatch.setattr(gee.ee, "Initialize", lambda *a, **k: calls.update(init=(a, k)))
+    gee.init(None, service_account={"client_email": "a@b.iam", "project_id": "proj", "private_key": "x"})
+    assert calls["creds"][0] == "a@b.iam"
+    assert calls["init"] == (("CREDS",), {"project": "proj"})
+
+
+def test_init_failure_is_wrapped(monkeypatch):
+    def boom(*a, **k): raise RuntimeError("no creds")
+    monkeypatch.setattr(gee.ee, "Initialize", boom)
+    with pytest.raises(gee.EarthEngineNotReady):
+        gee.init("p")
