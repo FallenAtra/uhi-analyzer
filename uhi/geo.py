@@ -40,8 +40,15 @@ def search_places(query: str, limit: int = 8, session=requests) -> list[Place]:
         timeout=30,
     )
     resp.raise_for_status()
+    try:
+        items = resp.json()
+    except ValueError as exc:
+        raise CityNotFound(
+            f"OpenStreetMap returned a non-JSON reply (status {resp.status_code}): {resp.text[:300]!r}. "
+            "Try again later or upload a boundary file."
+        ) from exc
     places = []
-    for item in resp.json():
+    for item in items:
         geojson = item.get("geojson") or {}
         if geojson.get("type") not in ("Polygon", "MultiPolygon"):
             continue
