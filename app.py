@@ -87,6 +87,7 @@ if run:
         st.error(str(exc))
     except Exception as exc:  # noqa: BLE001
         st.error(f"Something went wrong: {exc}")
+        st.exception(exc)
 
 res = st.session_state.get("result")
 if not res:
